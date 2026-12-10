@@ -67,7 +67,7 @@ import {
 import { RingBucket } from './bucket.js';
 import { RingBatch } from './batch.js';
 import { checkBucketName } from './canonical.js';
-import { OPCODE } from './constants.js';
+import { OPCODE, WRITE_CLASS } from './constants.js';
 import { RingConnection, notSent, type RingConnectionOptions } from './connection.js';
 import { decodeDescribeBucket, encodeDescribeBucket, type RingBucketInfo } from './describe.js';
 import { ringErrorFromFrame, refusalOf } from './errors.js';
@@ -190,6 +190,14 @@ function endedByCaller(error: unknown, request: RingKeyedRequest): boolean {
  */
 function endKeyedAnswer(error: unknown, request: RingKeyedRequest, id: Uint8Array, trail: OutcomeTrail): unknown {
   return request.read === undefined ? settleWriteUnavailable(error, id, trail) : error;
+}
+
+/**
+ * Whether `request` is sent once more, by a fresh view, after a refusal that says the view is old: only a
+ * claim, the one keyed request a non-owner refuses instead of forwarding.
+ */
+function rerouteOnStale(request: RingKeyedRequest): boolean {
+  return request.read === undefined && request.write?.class === WRITE_CLASS.OpClaim;
 }
 
 /** The admin commands that carry a user member, which only they take: a lost answer is the one case they can repeat under their id. */
@@ -1071,7 +1079,7 @@ export class RingClient {
   }
 
   /**
-   * One attempt of a lone keyed request: a send to the member the view names, and at most one more, in three
+   * One attempt of a lone keyed request: a send to the member the view names, and at most one more, in four
    * cases only:
    *
    * - no byte of the first send left this process (the member could not be dialled, was retired, or its
@@ -1084,6 +1092,12 @@ export class RingClient {
    *   under the same request id, to the same node, while the call is alive and not with noResend. The owner
    *   keeps the last request ids it applied, so the resend is applied at most once. It never goes to another
    *   copy: whether a copy that becomes owner holds that window is not something the driver can know.
+   * - the request is a claim, and the node refused it NOT_OWNER or STALE_EPOCH. Nothing was
+   *   written, and a node that does not own the slot never forwards a claim (every other keyed request it
+   *   forwards), so a claim routed by an old view, such as one taken before its database was created, could
+   *   not succeed until the background refresh ran. The view is fetched at once and the claim sent once
+   *   more, under the same request id, to the owner the view now names. A second refusal is returned as it
+   *   came. Not with noResend.
    *
    * When the resend cannot be made, or is lost too, the write's outcome is unknown and the error says so and
    * names the id to retry with. Whatever the resend got, a refusal included, is not an answer: "nothing was
@@ -1109,8 +1123,14 @@ export class RingClient {
       try {
         return await this.#roundtrip(OPCODE.OpRingKeyed, body, id, write, `keyed request for ${bucket.where}`, budget, pool);
       } catch (error) {
-        if (lost !== undefined) throw new UnknownOutcomeError(error, id);
         const gaveUp = budget.signal?.aborted === true || Date.now() >= budget.at;
+        if (staleView(error) && send === 1 && rerouteOnStale(request) && !this.noResend && !gaveUp) {
+          // The node refused before the claim took effect, and a non-owner never forwards a claim, so
+          // only a fresh view gets it to its owner: fetch it now and send once more.
+          await this.#pollView(budget);
+          continue;
+        }
+        if (lost !== undefined) throw new UnknownOutcomeError(error, id);
         const ended = endedAfterSend(error);
         if (send === 1 && neverLeft(error)) failedPool = pool;
         else if (send === 1 && ended && !write && !this.noResend) failedPool = pool;
@@ -1200,8 +1220,11 @@ export class RingClient {
    * answers "unchanged" without the table, and holds a view that is not older. It asks the dialled node while
    * that is reachable, else the reachable member with the smallest id. A failed poll changes nothing: the
    * next one asks again.
+   *
+   * The background loop passes no `budget` and is bounded by the member dial timeout alone; the one a claim
+   * refused NOT_OWNER waits for before it is sent again is bounded by the call's deadline too.
    */
-  async #pollView(): Promise<void> {
+  async #pollView(budget?: CallBudget): Promise<void> {
     const held = this.#view;
     if (held === undefined) return;
     let pool: MemberPool | undefined = this.#home;
@@ -1209,8 +1232,9 @@ export class RingClient {
       pool = held.topology.members.map((member) => held.pools.get(member.id)).find((candidate) => candidate?.status === 'reachable'); // members are sorted by id
       if (pool === undefined) return;
     }
+    const at = Math.min(budget?.at ?? Number.POSITIVE_INFINITY, Date.now() + MEMBER_DIAL_TIMEOUT_MS);
     try {
-      const topology = await this.topologyAt(pool, held.topology, { at: Date.now() + MEMBER_DIAL_TIMEOUT_MS, signal: this.#life.signal, timeoutMs: MEMBER_DIAL_TIMEOUT_MS });
+      const topology = await this.topologyAt(pool, held.topology, { at, signal: budget?.signal ?? this.#life.signal, timeoutMs: Math.max(0, at - Date.now()) });
       if (topology !== held.topology) this.holdView(topology);
     } catch {
       // The poll is the only thing that failed: the held view is still the best there is, and the next poll asks again.

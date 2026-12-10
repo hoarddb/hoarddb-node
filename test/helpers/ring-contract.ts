@@ -198,15 +198,6 @@ export function ringContractSteps(): RingContractStep[] {
       run: async (scene) => {
         const info = await client(scene).createDatabase(scene.database, { rf: 1 });
         assert.notEqual(info, undefined, 'a new database was created');
-        // A keyed call routed with a view that does not list the database cannot know its factor, so it goes
-        // to the dialled node; a store verb there is refused NOT_OWNER because it cannot be forwarded. Wait
-        // until the cluster's own view lists the database, so the client's first routed call sees it too.
-        for (let attempt = 0; attempt < 40; attempt += 1) {
-          const view = await client(scene).topology();
-          if (view.databases.some((database) => database.name === scene.database)) return;
-          await new Promise((resolve) => setTimeout(resolve, 250));
-        }
-        assert.fail(`the cluster's view never listed database ${scene.database}`);
       },
     },
     {

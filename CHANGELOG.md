@@ -148,6 +148,11 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
   "retiring"`, so one such row hid the whole page. `RingSeedingRow.state` is now the server's six states:
   `placing`, `seeding`, `stalled`, `ready`, `retired` and `retiring`; a driver shows `retiring` as waiting and
   offers neither retry nor forget.
+- **A claim refused `NOT_OWNER` by an old view is sent once more to the owner.** A node that does not own the slot
+  refuses a claim instead of forwarding it, so the first claim on a database the client's view did not list yet (the
+  usual create-the-database-then-claim flow) failed with `NOT_OWNER`. On `NOT_OWNER` or `STALE_EPOCH` for a claim the
+  driver now fetches the view at once and sends the claim once more, under the same request id, to the owner the
+  view names. A second refusal is returned. Not with `noResend`. Every other keyed call is unchanged.
 
 ### Added (earlier single-store client)
 
