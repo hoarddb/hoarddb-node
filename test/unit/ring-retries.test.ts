@@ -8,12 +8,18 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
+import { writeCanonical } from '../../src/ring/canonical.js';
 import { CODES } from '../../src/ring/constants.js';
 import { UnknownOutcomeError, declaredUnknownOutcome } from '../../src/ring/outcome.js';
 import { refusalOf } from '../../src/ring/errors.js';
+import { encodeStringId } from '../../src/ring/primitives.js';
+import { ringSlot } from '../../src/ring/slot.js';
+import { decodeRingTopology, ringOwnerOf } from '../../src/ring/topology.js';
 import { Op } from '../../src/wire/opcodes.js';
 import { document, element, int32, stringElement } from '../helpers/raw-bson.js';
 import { useRouteScenes, type RouteScene } from '../helpers/ring-route-scene.js';
+import { RING_REPLY } from '../helpers/ring-server.js';
+import { blobOf, databaseRow, int32Of, int64Of, memberRow, replyDocument, rotation, tableOf } from '../helpers/ring-topology.js';
 
 const scene = useRouteScenes();
 const codeOf = (name: string): number => (CODES.find((code) => code.name === name) as { value: number }).value;
@@ -161,4 +167,82 @@ test('the resend goes only to the node that heard the first send: when the plan 
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(s.keyedAt('node-c').length, 1, 'the one send');
   assert.equal(s.keyedAt('node-a').length + s.keyedAt('node-b').length, 0, 'a copy that might not hold the dedupe window is never sent the resend');
+});
+
+// ---- a claim refused by a view taken before its database existed --------------------------------------
+
+const FRESH_LEASE = new Uint8Array(16).fill(0x5c);
+const MEMBERS = ['node-a', 'node-b', 'node-c'];
+
+/** The topology the cluster answers with once database fresh exists: state_seq 10, fresh at RF 1. */
+function freshReply(s: RouteScene): Uint8Array {
+  return replyDocument({
+    epoch: int64Of(4), state_seq: int64Of(10), voters: int32Of(MEMBERS.length),
+    members: blobOf(...MEMBERS.map((member) => memberRow(2, 1, member, '192.0.2.1:4433', s.cluster.byId(member).address))),
+    table: tableOf(rotation(MEMBERS.length)),
+    databases: [databaseRow('app', 1, 2), databaseRow('fresh', 99, 1)],
+  });
+}
+
+/** The first id k0, k1, ... that `member` owns in database fresh at RF 1, by the view that lists it. */
+function ownedByInFresh(s: RouteScene, member: string): string {
+  const fresh = decodeRingTopology(freshReply(s));
+  for (let at = 0; at < 100_000; at += 1) {
+    const id = `k${at}`;
+    if (ringOwnerOf(fresh, 'fresh', ringSlot('fresh', 'User', encodeStringId(id)))?.id === member) return id;
+  }
+  throw new Error(`no id of database fresh is owned by ${member}`);
+}
+
+/**
+ * A client whose held view was taken before database fresh existed, and an id of fresh that the view that
+ * lists fresh places on node-c. The claim goes to the dialled node, which does not forward it; every later
+ * topology request answers with the view that lists fresh. `refuseOwner` refuses the claim at node-c too.
+ */
+async function staleViewClaim(options: { refuseOwner: boolean }): Promise<{ s: RouteScene; id: string }> {
+  let s: RouteScene | undefined;
+  const moved = { view: false };
+  s = await scene({
+    onTopology: (_member, frame, on) => {
+      if (!moved.view) return false;
+      on.reply(RING_REPLY, frame.requestId, freshReply(s as RouteScene));
+      return true;
+    },
+    onKeyed: (member, _request, frame, on) => {
+      if (member === 'node-a' || (options.refuseOwner && member === 'node-c')) {
+        refuse('NOT_OWNER', `${member} does not own the slot`)(frame.requestId, on);
+        return true;
+      }
+      if (member === 'node-c') {
+        on.reply(RING_REPLY, frame.requestId, writeCanonical('RingReplyDoc', { write_outcome: 'applied', lease: FRESH_LEASE }));
+        return true;
+      }
+      return false;
+    },
+  });
+  await s.client.topology().then((topology) => s.client.holdView(topology)); // the view that does not list fresh
+  moved.view = true;
+  return { s, id: ownedByInFresh(s, 'node-c') };
+}
+
+test('a claim resends once after NOT_OWNER from a stale view: to the owner the fresh view names, under the same id', async () => {
+  const { s, id } = await staleViewClaim({ refuseOwner: false });
+  const requestId = s.client.nextRequestId();
+  const lease = await s.client.bucket('fresh', 'User').claim(id, 'Purchases', 1, { requestId });
+  assert.deepEqual(Array.from(lease.id), Array.from(FRESH_LEASE), 'the lease the owner answered with');
+  assert.deepEqual(idsAt(s, 'node-a'), [hexId(requestId)], 'the dialled node heard the claim once');
+  assert.deepEqual(idsAt(s, 'node-c'), [hexId(requestId)], 'the owner heard it once more, under the caller\'s id');
+  assert.equal(total(s), 2, 'two sends, and no third');
+});
+
+test('a second NOT_OWNER of a claim is returned: exactly two sends, with no further refresh or retry', async () => {
+  const { s, id } = await staleViewClaim({ refuseOwner: true });
+  const requestId = s.client.nextRequestId();
+  await assert.rejects(s.client.bucket('fresh', 'User').claim(id, 'Purchases', 1, { requestId }), (error: unknown) => {
+    assert.equal(refusalOf(error)?.code, 'NOT_OWNER', 'the second refusal comes back as it came');
+    return true;
+  });
+  assert.deepEqual(idsAt(s, 'node-a'), [hexId(requestId)]);
+  assert.deepEqual(idsAt(s, 'node-c'), [hexId(requestId)]);
+  assert.equal(total(s), 2, 'the resend is the only one');
 });
