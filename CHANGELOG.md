@@ -1,15 +1,107 @@
 # Changelog
 
-The driver is before 1.0: a change is made directly, with no alias, and recorded here.
+Every user-visible change to the driver is recorded here. Before 1.0, a change is made directly, with no alias.
 
-The driver sends the opcodes of the hoardDB server's earlier single-store engine, not the ring protocol
-of a v1.1 server (see the README, "What this driver reaches on a v1.1 server"). Entries below that mention
-a cluster, a cluster owner or copies of a bucket describe that engine's replicated mode, which a v1.1.0
-server refuses to start in.
+The driver speaks the ring protocol only, and `RingClient` is the entry point. Some entries below describe
+`connect()`, the six typed buckets, the cursor, `consume` and the earlier lease verbs: those belong to the earlier
+single-store client, which "Removed" deletes. They are kept as a record and describe no code in this package.
 
 ## Unreleased
 
+### Added
+
+- **The admin commands of the Go driver, method for method.** `createDatabaseWithStorage` and `createDatabaseBuffered`
+  choose a database's storage and its buffered durability; `createBucketExpiring` declares a document expiry and a
+  queue field's element expiry; `alterBucket`, `dropBucket` and `dropBucketExpecting` change and remove a bucket
+  (a drop takes the name again as `confirm`, and the `Expecting` form names the id it means); `showBuckets`,
+  `showDatabases`, `describeDatabase` and `describeNode` read the cluster, with `caughtUp(node.catchUp)` for the
+  node's catch-up state; `alterDatabase`, `alterDatabaseDurable` and `syncDatabase` change a factor and make a
+  buffered database's writes durable; `joinWithKey`, `removeNode`, `replaceNode` and `replaceNodeWithKey` change the
+  membership; `seedingStatus`, `seedingRetry` and `seedingForget` read and retry slot pulls; `upgradeStatus` reports
+  what every member can run; and `createUser`, `alterUser`, `dropUser`, `grantRole`, `revokeRole`, `showUsers` and
+  `describeUser` are the user store, with the password derived into an Argon2id credential on this side and never
+  sent. The repeat table is the Go driver's: reads, the two creates and `sync_database` are sent again on a refusal
+  that passes by itself, every other command is sent once, and an answered UNAVAILABLE that ends an admin change is
+  declared an unknown outcome. `examples/ring/cluster.mjs` shows the calls.
+
+- **`join`, `promote`, `leave` and `finalize`, and the shortest password the server accepts.** `join(id, addr, witness)`
+  registers a node the way the Go driver's `Join` does, and `joinWithKey` is the same call holding the join to a key
+  id; `promote(id)` makes a member a voter; `leave(id)` starts an orderly departure; `finalize(to)` moves the cluster
+  version, sent once and never repeated, with its target checked against 1 to 255 before a byte goes out.
+  `passwordMinLength()` is the shortest new password the login reported (0 when the server reported none): the
+  server never receives a password, so a caller checks one here before `createUser` or `alterUser`. A lost answer
+  to an admin command now says to read the cluster's state back instead of offering a request id those commands do
+  not take; the five user changes keep the request id advice, because they can be repeated under it. The membership
+  request checks are the wire's too: a node id of 1 to 256 printable bytes, a join or replace with a host:port, and
+  no address on the verbs that take none.
+
+- **Batches: `client.newBatch()`, `bucket.in(batch)` and `batch.send()`.** A batch queues write operations on
+  any buckets and sends them in one call, one frame per owner when the client holds a view of the cluster and
+  frames of at most 255 operations, each under its own request id so a lost answer is de-duplicated on the
+  retry. `send` answers every operation in the order queued; a refused operation is `answers[n].error` and
+  does not stop the others. `batch.len()` says how many are queued. A frame the node refuses as a whole
+  with `UNAVAILABLE not_applied` is sent again with the backoff of a lone write; `noResend` turns that off.
+  `bucket.in(batch)` is a `RingBatchBucket`: its queuing writes answer `void` (the zero result of the Go
+  driver), and every other method answers what `RingBucket` answers. `examples/ring/batch.mjs` shows a batch.
+  This is the Go driver's `Batch`, rule for rule.
+
+- **The store reads and the aggregates of a bucket and a store handle:** `peekKeyed`, `storeGet`,
+  `storeList`, `storeListExpanded` and `storeCount` on the bucket (`peekKeyed`, `get`, `list`,
+  `listExpanded` and `count` on a store handle), and `sum`, `sumBy`, `countBy` and `describeStore` (`describe` on
+  the handle) for the aggregates a store field keeps. A page carries its `elements`, the `keys` and heap
+  `priorities`, `more`, the `cursor`, and for an expanded page the far documents and which copy answered.
+
+- **The many-element store writes: `pushMany`, `pushHeapMany` and `putMany`**, on the bucket and the store
+  handle. One call takes 1 to 1000 elements in an argument of at most 1 MiB and writes all of them or none;
+  more, or none, is refused before anything is sent.
+
+- **`getFields` and `getExpanded`**, on the bucket and the entity handle: only the named scalar fields, then
+  the whole document with the documents its fields point at, in one call.
+- **The lease verbs of a queue: `claim`, `ack`, `release`, `extend` and `leaseGet`**, on `RingBucket` and on the
+  store handle (`entity.store('Purchases').claim(2)`). A claim leases up to 65535 messages of a fifoStore or
+  lifoStore without removing them; `ack` removes them, `release` puts them back, `extend` moves the deadline
+  and `leaseGet` reads what a lease still holds. A lease that ran out or is unknown is `live: false` (or
+  `found: false`), as in the Go driver, not an error. A claim is sent again by itself once after a refusal made
+  before it took effect; the other three are sent again until the call's deadline. `examples/ring/queue.mjs`
+  has a consumer loop.
+
+### Removed
+
+- **The earlier single-store client is removed: the package is the ring driver only.** `connect()` is gone; the
+  entry point is `RingClient` (`RingClient.dial` takes an address, a password and a fingerprint), as the README
+  quickstart shows. Gone with it: `Client`, `Database`, `ConnectOptions`, `TrustOptions`, `PoolOptions`, `Logger`,
+  `WriteConcern`, the typed bucket handles (`HashBucket`, `BTreeBucket`, `FifoBucket`, `LifoBucket`, `HeapBucket`,
+  `BlobBucket`, `AnyBucket`, `OpenedBucket`, `FieldStore`) and their options, `Cursor`, `find`, `range`, `search`,
+  `list`, `count`, `peek`, `alterBucket`, `defaultDatabase`, `defaultBucket`, `poolStats`, `consume`, the lease
+  verbs (`claim`, `ack`, `release`, `extend`, `deadList`, `requeue`, `discard`) and their result types, and the
+  public types of that API (`Doc`, `Stored`, `Opaque`, `StoreType`, `StoreSpec`, `IndexSpec`, `FieldSpec`,
+  `WriteResult`, `BatchResult`, `BucketInfo`, `Health`, `PoolStats` and the rest). The modules that spoke the
+  earlier wire are deleted, not deprecated, so `import { connect } from 'hoarddb'` fails when
+  the module loads and there is no alias, no subpath to reach the old client and no version stamp to select it.
+  The ring calls that replace each of them are in the README's "The calls" table.
+- The examples of that client (`examples/*.mjs` and their `examples/golden/` outputs) are gone; `examples/ring/`
+  holds one runnable example per group of ring calls. `npm run test:server`, the live-server tests it ran, and
+  their helpers (`scripts/fetch-server.sh`, `scripts/build-server.sh`, `scripts/expect-tests.mjs`,
+  `testing/server.json`) are gone too: the unit tests answer the frames of a ring node from a fake and need no
+  server binary. `readDocument`, `acceptFirstSight`, `isHoardDBError` and the error classes stay.
+- The README documents the ring client only: its "earlier single-store client" section, its store-type reference
+  for the typed buckets, and the `connect()` examples are removed with the API they described.
+
 ### Changed
+
+- **The refusal of a key the client has not been told to trust names the ring fixes.** It said to pin the key in
+  a `hoarddb://` URI and to pass `tls: { onUnknownServer }`; it now says to dial with `fingerprint: 'SHA256:...'`,
+  to record the key in `~/.hoarddb/known_servers` with the command-line tool, or to dial with
+  `insecure: { reason }`. The same goes for the refusal of an `insecure` that gave no reason, which named a `tls`
+  option no ring call takes.
+
+- **The driver requires Node 24.7 or later** (`engines` says `>=24.7`). The ring login derives its key with the
+  Argon2id of `node:crypto`, and the hand-written Argon2id and BLAKE2b (and their fallback for older Node) are
+  deleted. On an older Node the login fails with a message that says to install Node 24 LTS.
+
+- The package's own copies of the test vectors and the handbook are gone: the tests read the shared `testdata/`
+  corpus, and `npm test` fails if a copy comes back. The shared corpus holds the ring wire only, so the 232 tests that replayed rows of the earlier
+  engine's wire moved to `test/held/`, which `npm test` ran nothing of; they are deleted with that wire ("Removed").
 
 - **`put`, `upsert` and `putBlob` refuse a key that is not a non-empty string** (`undefined`, `null`, a number, an
   object, `''`) with `InvalidArgumentError` before anything is sent. The server reads a missing or empty key as
@@ -32,15 +124,15 @@ server refuses to start in.
   blob bucket refuses `put` and `insert`: write a blob with `putBlob`.
 - `testdata/driver-vectors/v1.json` is the current shared file again (it was a copy from before `put` stopped
   replacing), and `test/unit/vectors-drift.test.ts` fails when a file under `testdata/` differs from the shared
-  original beside the package in the hoardDB source tree.
+  shared original.
 
 - **A key holding NUL is an `InvalidArgumentError`**, not an `InternalError` ("put failed"), and a value nested past
   100 levels is an `InvalidArgumentError` before anything is sent (it overflowed the stack beyond a few thousand
   levels). An answer nested past 100 levels is refused as undecodable, as the server does. The shared BSON corpus
-  is replayed by `test/unit/bson-corpus.test.ts`; see the README, "Conformance with the shared BSON corpus".
-- **`ClaimEntryTooLargeError.code` is `INVALID_ARGUMENT`**, the wire code, not `CLAIM_ENTRY_TOO_LARGE` (handbook
-  errors.md section 3: the code does not tell this refusal apart; the class is the sentinel, as the Go driver's
-  `ErrClaimEntryTooLarge`). It is still an `InvalidArgumentError`; match it with `instanceof`.
+  is replayed by `test/unit/bson-corpus.test.ts`, and each vector that differs is listed with its reason in
+  `test/unit/bson-known-differences.json`.
+- **`ClaimEntryTooLargeError.code` is `INVALID_ARGUMENT`**, the wire code, not `CLAIM_ENTRY_TOO_LARGE` (the
+  code alone does not tell this refusal apart; the class does, as the Go driver's `ErrClaimEntryTooLarge` does). It is still an `InvalidArgumentError`; match it with `instanceof`.
 - Connection-string parse errors no longer repeat the connection string. They say what is wrong (for example
   "the port in the connection string is not a number") without quoting the text, and a connection string with an
   `@` after its first `/` or `?` is refused with the fix: percent-encode `/` and `?` in the user name and password.
@@ -48,7 +140,16 @@ server refuses to start in.
   Query names and values, host text, ports and the scheme are not repeated either (a name from the accepted or
   refused parameter sets is still named), and a string with more than one `@` before its query is refused the same way.
 
-### Added
+### Fixed
+
+- The tests and `npm run gen:ring-constants` find the shared vectors in the package's own `testdata/` or the one beside it, so `npm test` passes in the published repository, where the vectors sit at the root.
+- **A seeding row in state `retiring` is read, not refused.** `seedingStatus` refused the row the server sends
+  for a slot whose range delete has started and cannot be stopped, with `ProtocolError: a seeding row has state
+  "retiring"`, so one such row hid the whole page. `RingSeedingRow.state` is now the server's six states:
+  `placing`, `seeding`, `stalled`, `ready`, `retired` and `retiring`; a driver shows `retiring` as waiting and
+  offers neither retry nor forget.
+
+### Added (earlier single-store client)
 
 - **`upsert(key, doc)`** on hash and btree buckets and on an untyped handle (`UPSERT`, `0x16`, answered by
   `UPSERT_OK`, `0x17`): it replaces the document under the key, or creates it. A field the new document lacks is
@@ -65,7 +166,7 @@ server refuses to start in.
   the call's deadline. The vectors carry eight `alter bucket` rows; `examples/alter.mjs` is the runnable example.
   Matches the Go driver's `Database.AlterBucket`.
 - **The owner's view of a bucket's copies** on `listBuckets()`, `bucket.info()` and `bucket.stats()`: `inSync`, `state`,
-  `notInSync` and `pendingCopies` (handbook operations.md section 3), absent from a server that does not send
+  `notInSync` and `pendingCopies`, absent from a server that does not send
   them. `stats()` carries the same four, and the rest in `raw`.
 
 - Error code `0x11` (`17`) is `BATCH_TOO_LARGE`, surfaced as `BatchTooLargeError` with the server's `write_outcome`
@@ -88,7 +189,7 @@ server refuses to start in.
   The writes are never resent after a lost answer; `deadList` is a retried read. `consume` follows the Go
   loop exactly (see the README). Example: `examples/consume.mjs`.
 
-### Changed (breaking)
+### Changed, breaking (earlier single-store client)
 
 - **A single-value miss throws `NotFoundError` instead of resolving `null`**. A verb that returns one value now throws `NotFoundError` (`err.code === 'NOT_FOUND'`) when
   there is nothing: `get` (hash and btree), `findOne`, `update` of a missing key, btree `first` and `last` of an

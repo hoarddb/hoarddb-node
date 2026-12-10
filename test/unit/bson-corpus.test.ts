@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The BSON byte corpus (testdata/bson-vectors/v1.json), replayed through the driver's own codec. The
-// handbook (testing.md section 1.3) says a driver that uses a BSON library does not need this file;
+// handbook (testing.md) says a driver that uses a BSON library does not need this file;
 // it is replayed anyway, as information about where the library stops short of the spec. Only
 // src/codec/index.ts is used: the codec seam (scripts/lint.mjs, rule codec-seam) keeps the library out
 // of tests, and a test that named it would test the library and not the driver.

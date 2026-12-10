@@ -4,7 +4,7 @@
 // that cross it, including the Opaque a value with no JavaScript form arrives as, are values.ts.
 // Nothing here leaks a bson type outwards.
 
-import { calculateObjectSize, deserialize, serialize, setInternalBufferSize } from 'bson';
+import { Decimal128, calculateObjectSize, deserialize, serialize, setInternalBufferSize } from 'bson';
 
 import { FrameTooLargeError, UnreadableValueError } from '../errors.js';
 import { MAX_LENGTH } from '../wire/frame.js';
@@ -112,4 +112,13 @@ export function valueFromElement(type: number, bytes: Uint8Array): unknown {
   // written as they are; a native RegExp rewrites an empty pattern as "(?:)" and drops options
   // JavaScript does not know, so an Opaque regex would not survive a write.
   return deserialize(doc, { promoteValues: false, bsonRegExp: true }).v;
+}
+
+/** The 16 bytes of a decimal written as text ("1.5", "-0.01", "1E+3"), or undefined when it is not one. */
+export function decimal128Bytes(text: string): Uint8Array | undefined {
+  try {
+    return Uint8Array.from(Decimal128.fromString(text).bytes);
+  } catch {
+    return undefined;
+  }
 }

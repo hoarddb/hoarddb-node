@@ -10,18 +10,23 @@ import assert from 'node:assert/strict';
 import { decodeDocument, encodeDocument } from '../../src/codec/index.js';
 import { InvalidArgumentError } from '../../src/errors.js';
 
-/** A document of `levels` levels in all (the root is 1), built without recursion, as bytes. */
+/**
+ * A document of `levels` levels in all (the root is 1), built without recursion, as bytes. One
+ * buffer is filled outer to inner: each level adds 8 bytes (length, type, name, terminator) around
+ * the one inside it. Wrapping a copy per level cost quadratic time: a 200,000-level document took
+ * past the 20 s test timeout on Node 22.
+ */
 function nestedBytes(levels: number): Uint8Array {
-  let inner = Buffer.from([5, 0, 0, 0, 0]);
-  for (let level = 1; level < levels; level += 1) {
-    const wrapped = Buffer.alloc(4 + 1 + 2 + inner.length + 1);
-    wrapped.writeInt32LE(wrapped.length, 0);
-    wrapped[4] = 0x03;
-    wrapped[5] = 0x61;
-    inner.copy(wrapped, 7);
-    inner = wrapped;
+  const bytes = Buffer.alloc(5 + 8 * (levels - 1));
+  for (let level = 0; level < levels; level += 1) {
+    const start = 7 * level;
+    bytes.writeInt32LE(bytes.length - 8 * level, start);
+    if (level < levels - 1) {
+      bytes[start + 4] = 0x03;
+      bytes[start + 5] = 0x61;
+    }
   }
-  return inner;
+  return bytes;
 }
 
 test('a document nested 100 levels deep is read, 101 is refused', () => {

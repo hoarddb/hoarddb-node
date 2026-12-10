@@ -5,6 +5,7 @@
 // else in the package.
 
 export {
+  decimal128Bytes,
   decodeDocument,
   elementOf,
   encodeDocument,
