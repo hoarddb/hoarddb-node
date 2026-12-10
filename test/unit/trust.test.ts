@@ -214,7 +214,7 @@ test('an unknown key with no prompt is refused naming three ways', async () => {
   assert.equal(decision.ok, false, 'an unknown key must be refused');
   if (decision.ok) assert.fail('an unknown key must be refused');
   assert.equal(decision.error.code, 'TLS_UNTRUSTED');
-  for (const way of ['fingerprint=', 'command-line tool', 'acceptFirstSight']) {
+  for (const way of ['fingerprint:', 'known_servers', 'insecure: { reason']) {
     assert.ok(
       decision.error.message.includes(way),
       `the refusal does not name "${way}": ${decision.error.message}`,

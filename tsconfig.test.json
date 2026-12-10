@@ -1,5 +1,5 @@
 {
   "extends": "./tsconfig.json",
   "compilerOptions": { "noEmit": false, "outDir": "build", "rootDir": ".", "sourceMap": true },
-  "include": ["src", "test/unit", "test/server", "test/helpers"]
+  "include": ["src", "test/unit", "test/held", "test/helpers", "test/live"]
 }

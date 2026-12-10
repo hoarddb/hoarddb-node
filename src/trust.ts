@@ -18,7 +18,7 @@ import { dirname, join, resolve } from 'node:path';
 import { ConfigError, ProtocolError, TlsTrustError } from './errors.js';
 import { parseFingerprint } from './uri.js';
 
-/** How a caller wants its server authenticated (build doc section 3.1). */
+/** How a caller wants its server authenticated. */
 export interface TrustOptions {
   fingerprints?: string[];
   knownServersPath?: string | false;
@@ -230,7 +230,7 @@ export function makeTrustPolicy(
     insecureReason = options.insecure.reason.trim();
     if (insecureReason === '') {
       throw new ConfigError('INVALID_OPTIONS', {
-        message: 'tls.insecure was given no reason: pass tls: { insecure: { reason: "why verification is off" } }, because a trust bypass nobody wrote down is never reviewed',
+        message: 'insecure was given no reason: pass insecure: { reason: "why verification is off" }, because a trust bypass nobody wrote down is never reviewed',
         operation: 'connect',
       });
     }
@@ -314,7 +314,7 @@ export async function decideTrust(
   return {
     ok: false,
     error: new TlsTrustError('TLS_UNTRUSTED', {
-      message: `The server at ${address} presented key ${fingerprint}, which this client has not been told to trust. Nothing was sent: your password never left this process. Trust it one of three ways: pin it (hoarddb://${address}?fingerprint=${fingerprint}, the value the server prints at startup), trust it once with the hoardDB command-line tool (it records it in ~/.hoarddb/known_servers), or for local development pass tls: { onUnknownServer: acceptFirstSight }.`,
+      message: `The server at ${address} presented key ${fingerprint}, which this client has not been told to trust. Nothing was sent: your password never left this process. Trust it one of three ways: pin it (dial with fingerprint: '${fingerprint}', the value the server prints at startup), record it with the hoardDB command-line tool (it writes ~/.hoarddb/known_servers, which the driver reads), or for a throwaway server on this machine dial with insecure: { reason: 'why' }, which prints the reason as a warning on every dial.`,
       operation: 'connect',
       target: address,
     }),

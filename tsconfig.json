@@ -6,5 +6,5 @@
     "noImplicitReturns": true, "isolatedModules": true, "skipLibCheck": true,
     "types": ["node"], "noEmit": true
   },
-  "include": ["src", "test/unit", "test/server", "test/helpers"]
+  "include": ["src", "test/unit", "test/held", "test/server", "test/helpers", "test/live"]
 }

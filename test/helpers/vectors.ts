@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The frozen vectors are the shared wire contract: testdata/ is synced from the hoardDB
-// repository and never edited here. The path is relative to the working directory, because
-// npm runs every script with the package as its directory.
+// repository and never edited here. testdataPath() finds it in the package or beside it.
 
-import { existsSync, readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync } from 'node:fs';
+
+import { testdataPath } from './testdata.js';
 
 export interface DriverVectors {
   format: string;
@@ -59,18 +59,8 @@ export interface BsonVectors {
   vectors: BsonVector[];
 }
 
-const VECTOR_PATHS = ['testdata'];
-
 function readVectorsFile(relativePath: string): string {
-  for (const base of VECTOR_PATHS) {
-    const candidate = resolve(process.cwd(), base, relativePath);
-    if (existsSync(candidate)) return readFileSync(candidate, 'utf8');
-  }
-  throw new Error(
-    `vectors file "${relativePath}" not found: looked in ${VECTOR_PATHS.map(
-      (base) => resolve(process.cwd(), base, relativePath),
-    ).join(' and ')}`,
-  );
+  return readFileSync(testdataPath(relativePath), 'utf8');
 }
 
 export function loadDriverVectors(): DriverVectors {

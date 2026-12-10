@@ -55,7 +55,7 @@ const ALLOWED_LICENCES = new Set([
 ]);
 const REQUIRED_DEPENDENCIES = { bson: '7.3.3' };
 const REQUIRED_DEV_DEPENDENCIES = {
-  '@types/node': '22.20.5',
+  '@types/node': '24.19.4',
   publint: '0.3.25',
   typescript: '5.9.3',
 };

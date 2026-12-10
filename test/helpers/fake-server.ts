@@ -30,6 +30,9 @@ export interface FakeConnection {
   writeRaw(bytes: Uint8Array): void;
   /** Bytes written but not yet taken by the kernel: what a client that stopped reading leaves here. */
   pendingWriteBytes(): number;
+  /** Stop reading: what the client writes now waits in the kernel, which is how a server that is not keeping up looks. */
+  pause(): void;
+  resume(): void;
   /** Flush what was written, then close, as the real server's Close() does after a refusal. */
   end(): void;
   destroy(): void;
@@ -106,6 +109,14 @@ class OpenConnection implements FakeConnection {
 
   pendingWriteBytes(): number {
     return this.socket.writableLength;
+  }
+
+  pause(): void {
+    this.socket.pause();
+  }
+
+  resume(): void {
+    this.socket.resume();
   }
 
   end(): void {

@@ -78,8 +78,8 @@ project = mkdtempSync(join(tmpdir(), 'hoarddb-node-pack-'));
 run('npm', ['init', '-y'], project, 'npm init');
 run('npm', ['install', tarball, '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-offline'], project, 'npm install of the tarball');
 
-run(process.execPath, ['--input-type=module', '-e', "import { connect, isHoardDBError } from 'hoarddb'; if (typeof connect !== 'function' || typeof isHoardDBError !== 'function') process.exit(1)"], project, 'the ES module import');
-run(process.execPath, ['-e', "const m = require('hoarddb'); if (typeof m.connect !== 'function') process.exit(1)"], project, 'the CommonJS require');
+run(process.execPath, ['--input-type=module', '-e', "import { RingClient, readDocument, isHoardDBError } from 'hoarddb'; if (typeof RingClient !== 'function' || typeof readDocument !== 'function' || typeof isHoardDBError !== 'function') process.exit(1)"], project, 'the ES module import');
+run(process.execPath, ['-e', "const m = require('hoarddb'); if (typeof m.RingClient !== 'function' || typeof m.readDocument !== 'function') process.exit(1)"], project, 'the CommonJS require');
 
 const tree = run('npm', ['ls', '--omit=dev', '--all', '--parseable'], project, 'npm ls')
   .split('\n')
@@ -115,13 +115,20 @@ for (const file of declarationFiles(installed)) {
 
 writeFileSync(
   join(project, 'consumer.mts'),
-  `import { connect, type HashBucket } from 'hoarddb';
+  `import { RingClient, readDocument, type RingBucket, type RingClientOptions } from 'hoarddb';
+export async function ring(options: RingClientOptions): Promise<number> {
+  const client = await RingClient.connect(options);
+  const purchases = client.bucket('app', 'User').entity('ada').store('Purchases');
+  await purchases.push({ item: 'coffee' });
+  const users: RingBucket = client.bucket('app', 'User');
+  const found = readDocument(await users.get('ada'));
+  client.close();
+  return found.Name === undefined ? 0 : 1;
+}
 export async function main(): Promise<number> {
-  const client = await connect('hoarddb://localhost');
-  const users: HashBucket = client.database('app').hash('users');
-  const found = await users.get('ada');
-  await client.close();
-  return found === null ? 0 : 1;
+  const client = await RingClient.dial({ password: 'x', fingerprint: 'SHA256:x' });
+  client.close();
+  return 0;
 }
 `,
 );
@@ -129,11 +136,11 @@ writeFileSync(
   join(project, 'consumer.cts'),
   `import hoarddb = require('hoarddb');
 export async function main(): Promise<number> {
-  const client = await hoarddb.connect('hoarddb://localhost');
-  const users: hoarddb.HashBucket = client.database('app').hash('users');
-  const found = await users.get('ada');
-  await client.close();
-  return found === null ? 0 : 1;
+  const client = await hoarddb.RingClient.dial({ password: 'x', fingerprint: 'SHA256:x' });
+  const users: hoarddb.RingBucket = client.bucket('app', 'User');
+  const found = hoarddb.readDocument(await users.get('ada'));
+  client.close();
+  return found.Name === undefined ? 0 : 1;
 }
 `,
 );
