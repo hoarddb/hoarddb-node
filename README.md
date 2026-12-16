@@ -10,25 +10,19 @@ The Node.js driver for hoardDB, written in TypeScript. It connects to a hoardDB 
 
 ## Install
 
-The package is not on npm yet. Build a tarball from a clone and install that:
-
 ```bash
-git clone https://github.com/hoarddb/hoarddb-node.git
-cd hoarddb-node
-npm ci
-npm pack        # builds dist/ and writes hoarddb-0.1.0.tgz
-cd /your/project && npm install /path/to/hoarddb-node/hoarddb-0.1.0.tgz
+npm install hoarddb
 ```
 
 ## Quickstart (ring cluster)
 
 Check that you have Node 24.7 or later with `node --version`.
 
-1. Make a project and install the tarball from "Install":
+1. Make a project and install the package:
 
 ```bash
 mkdir hello && cd hello && npm init -y
-npm install /path/to/hoarddb-node/hoarddb-0.1.0.tgz
+npm install hoarddb
 ```
 
 2. Build `hoarddb-server` from [github.com/hoarddb/hoarddb-server](https://github.com/hoarddb/hoarddb-server) and start it with a password:
