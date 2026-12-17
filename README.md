@@ -159,7 +159,14 @@ Pass `noResend: true` to `dial` to send every frame once. `examples/ring/cluster
 
 `examples/ring/` in the repository holds one runnable example per group of calls: `quickstart.mjs` (the program above), `documents.mjs`, `queue.mjs`, `keyed-stores.mjs`, `batch.mjs` and `cluster.mjs`. They share the connection in `connect.mjs`. The examples are not in the tarball.
 
-Each one needs a running server. Run one from the root of the clone, after the two `export` lines of the quickstart:
+Each one needs a running server. In the clone, install the dependencies and build the driver first, since the examples import the built package:
+
+```bash
+npm install
+npm run build
+```
+
+Then run one from the root of the clone, after the two `export` lines of the quickstart:
 
 ```bash
 node examples/ring/documents.mjs
