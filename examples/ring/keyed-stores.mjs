@@ -2,7 +2,8 @@
 //
 // The stores that hold elements by key: a hashStore or btreeStore (put, putMany, inc, incAfter, take) and a
 // heapStore (pushHeap, pushHeapMany, which hand out the highest priority first), with the reads of a store
-// page and its maintained aggregates.
+// page and its maintained aggregates. An element needs the paths its field's aggregates name: here every element
+// carries a number `sold` and a `category`, or the write is refused with AGGREGATE_FIELD.
 import { readDocument } from 'hoarddb';
 import { connectFromEnv } from './connect.mjs';
 
@@ -23,7 +24,7 @@ try {
   await shop.upsert({ Name: 'Oslo' });
 
   const totals = shop.store('Totals');
-  await totals.put('coffee', { sold: 0 });
+  await totals.put('coffee', { sold: 0, category: 'drink' });
   await totals.inc('coffee', { sold: 3 }); // one write at the owner: two callers never lose an add
   const after = await totals.incAfter('coffee', { sold: 2 });
   console.log(readDocument(after.element).sold); // 5
@@ -32,7 +33,10 @@ try {
   await shop.store('Jobs').pushHeap('restock', 10, { task: 'order beans' });
 
   // The many-element forms write a whole list or none of it.
-  await totals.putMany([{ key: 'tea', element: { sold: 0 } }, { key: 'cake', element: { sold: 1 } }]);
+  await totals.putMany([
+    { key: 'tea', element: { sold: 0, category: 'drink' } },
+    { key: 'cake', element: { sold: 1, category: 'food' } },
+  ]);
   await shop.store('Jobs').pushHeapMany([{ entryId: 'clean', priority: 3, element: { task: 'wipe the counter' } }]);
 
   // Reads: a page with its keys, one element by key, how many there are, and the maintained aggregates.
