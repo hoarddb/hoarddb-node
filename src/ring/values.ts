@@ -14,7 +14,7 @@
 // A whole number past 2^53 is never guessed at: it is refused, and a bigint is the way to write it.
 
 import { decimal128Bytes } from '../codec/index.js';
-import { isWireDouble } from '../codec/values.js';
+import { isOpaque, isWireDouble, opaqueTypeByte, type OpaqueType } from '../codec/values.js';
 import { TYPE_WORDS } from './constants.js';
 import { isWellFormedText } from './primitives.js';
 import { refuseRequest } from './refusal.js';
@@ -127,6 +127,7 @@ function describe(value: unknown): string {
   if (value === null || value === undefined || typeof value === 'number' || typeof value === 'boolean') return String(value);
   if (value instanceof Date) return 'a Date';
   if (Array.isArray(value)) return 'an array';
+  if (isOpaque(value)) return `a ${value.bsonType} value as a read returned it`;
   return typeof value === 'object' ? 'an object' : typeof value;
 }
 
@@ -249,6 +250,9 @@ function anyBytes(value: unknown, path: string, word: string, depth: number): Ui
   if (value instanceof Date) return dateBytes(value, path, word);
   if (value instanceof Uint8Array) return withType(T.binary, binaryBody(value, 0));
   if (MADE.has(value)) return wrapperBytes(value as DecimalValue | BinaryValue | UuidValue | ObjectIdValue | TimestampValue | RegexValue);
+  // A value readDocument() returned for a type with no JavaScript form is a plain frozen object to
+  // look at; written as one it would be stored as an embedded document and its type lost.
+  if (isOpaque(value)) return withType(opaqueTypeByte(value), value.bytes);
   if (Array.isArray(value)) return arrayBytes(value, path, word, depth);
   const prototype = Object.getPrototypeOf(value);
   if (prototype !== Object.prototype && prototype !== null) {
@@ -319,10 +323,19 @@ function wrapperBytes(value: DecimalValue | BinaryValue | UuidValue | ObjectIdVa
   }
 }
 
-/** The wrapper of this kind, or a refusal that says which one the word wants. */
+/** What readDocument() returns for a stored value of each wrapper kind. */
+const READ_AS: Readonly<Record<string, OpaqueType>> = { decimal: 'decimal128', binary: 'binary', uuid: 'binary', objectid: 'objectId', timestamp: 'timestamp', regex: 'regex' };
+const UUID_SUBTYPE = 4;
+/** Where the subtype sits in the bytes of a binary value: behind its int32 length. */
+const SUBTYPE_AT = 4;
+
+/** The wrapper of this kind, or the same type as a read returned it, or a refusal that says which one the word wants. */
 function wrapped<K extends string>(value: unknown, kind: K, path: string, word: string, how: string): Uint8Array {
   if (typeof value === 'object' && value !== null && MADE.has(value) && (value as { kind: string }).kind === kind) {
     return wrapperBytes(value as DecimalValue);
+  }
+  if (isOpaque(value) && value.bsonType === READ_AS[kind] && (kind !== 'uuid' || value.bytes[SUBTYPE_AT] === UUID_SUBTYPE)) {
+    return withType(opaqueTypeByte(value), value.bytes);
   }
   throw refuseRequest(`${subject(path, word)} ${describe(value)} is not a ${kind}. Send ${how}`);
 }
@@ -375,7 +388,7 @@ export function typedValue(word: string, value: unknown, field: string): Uint8Ar
     case 'regex':
       return wrapped(value, 'regex', field, word, 'regex(pattern, flags)');
     case 'object':
-      if (typeof value === 'object' && value !== null && !Array.isArray(value) && !MADE.has(value) && !(value instanceof Date) && !(value instanceof Uint8Array)) return anyBytes(value, field, word, 1);
+      if (typeof value === 'object' && value !== null && !Array.isArray(value) && !MADE.has(value) && !isOpaque(value) && !(value instanceof Date) && !(value instanceof Uint8Array)) return anyBytes(value, field, word, 1);
       throw refuseRequest(`${subject(field, word)} ${describe(value)} is not a plain object. Send an object`);
     case 'array':
       if (Array.isArray(value)) return anyBytes(value, field, word, 1);

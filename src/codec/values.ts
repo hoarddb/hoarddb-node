@@ -110,6 +110,11 @@ export function isOpaque(value: unknown): value is Opaque {
   return OPAQUES.has(value as Opaque);
 }
 
+/** The BSON type byte an Opaque is stored under; with its bytes behind it, the value as a keyed write carries it. */
+export function opaqueTypeByte(opaque: Opaque): number {
+  return BYTE_BY_OPAQUE_TYPE[opaque.bsonType];
+}
+
 /** A JS tree → BSON bytes: toWire (values.ts) then serialize(tree, { ignoreUndefined: true }). */
 export function toWire(doc: Record<string, unknown>, path = ''): Record<string, unknown> {
   return encode(doc, path, 1) as Record<string, unknown>;
