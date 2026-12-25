@@ -156,7 +156,7 @@ function walk(tree: unknown, mode: Int64Mode, segments: readonly Segment[], cont
   if (Array.isArray(tree)) return tree.map((entry, index) => walk(entry, mode, [...segments, index], context));
   if (isPlainObject(tree)) {
     const walked: Record<string, unknown> = {};
-    for (const [key, entry] of Object.entries(tree)) walked[key] = walk(entry, mode, [...segments, key], context);
+    for (const [key, entry] of Object.entries(tree)) setField(walked, key, walk(entry, mode, [...segments, key], context));
     return walked;
   }
   if (tree instanceof DBRef) return readReference(tree, mode, segments, context);
@@ -194,8 +194,13 @@ function readReference(
     $id: walk(reference.oid, mode, [...segments, '$id'], context),
   };
   if (reference.db !== undefined) plain['$db'] = reference.db;
-  for (const [key, entry] of Object.entries(reference.fields)) plain[key] = walk(entry, mode, [...segments, key], context);
+  for (const [key, entry] of Object.entries(reference.fields)) setField(plain, key, walk(entry, mode, [...segments, key], context));
   return plain;
+}
+
+/** Sets a stored field as an own property of a plain object, whatever the field is called. */
+function setField(target: Record<string, unknown>, key: string, value: unknown): void {
+  Object.defineProperty(target, key, { value, enumerable: true, writable: true, configurable: true });
 }
 
 /** `a.b[2].c`: the form the refusals name a field in. */
@@ -245,7 +250,7 @@ function encode(value: unknown, path: string, depth: number): unknown {
       // Dropped, not refused: a field nobody set must be absent on the wire, not a hole in it.
       if (entry === undefined) continue;
       if (key.includes('\0')) refuseKey(path, key);
-      plain[key] = encode(entry, path === '' ? key : `${path}.${key}`, depth + 1);
+      setField(plain, key, encode(entry, path === '' ? key : `${path}.${key}`, depth + 1));
     }
     return plain;
   }

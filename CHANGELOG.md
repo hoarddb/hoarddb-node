@@ -8,6 +8,11 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
 
 ## Unreleased
 
+### Fixed
+
+- Reading and writing a document keeps every stored field as an ordinary field of the returned object, whatever the
+  field is called.
+
 ### Added
 
 - **The admin commands of the Go driver, method for method.** `createDatabaseWithStorage` and `createDatabaseBuffered`
