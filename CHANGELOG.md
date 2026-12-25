@@ -10,6 +10,8 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
 
 ### Fixed
 
+- A connection error raised for a socket failure carries the socket's own error as `err.cause` (its `code`,
+  `errno`, `syscall` and `address`). It was dropped, and only the code appeared in the message.
 - The error for a stored value the driver cannot read back (a datetime out of range, a BSON undefined, a
   dbPointer) advises calls the ring bucket has: `bucket.getFields(key, [...])` to read the other fields, and
   `bucket.update(key, { unset: [...] })` or `{ set: {...} }` to repair the field. It named `bucket.find`, a

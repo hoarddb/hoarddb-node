@@ -243,8 +243,9 @@ export class RingConnection {
     // sends waits in the kernel, never in the decoder.
     socket.on('error', (error: NodeJS.ErrnoException) => {
       const why = String(error.code ?? error.errno ?? error.message);
-      this.#end(this.#secured ? this.#connectionError(`the socket failed (${why})`) : new ConnectionError({
-        message: `Could not connect to ${this.address} (${why}). Is hoardDB-server running there, and does this host reach it?`, operation: 'connect', target: this.address,
+      // The socket's error is the cause: its errno, syscall and address tell a refused port from an unreachable host.
+      this.#end(this.#secured ? this.#connectionError(`the socket failed (${why})`, error) : new ConnectionError({
+        message: `Could not connect to ${this.address} (${why}). Is hoardDB-server running there, and does this host reach it?`, operation: 'connect', target: this.address, cause: error,
       }));
     });
     socket.on('end', () => this.#end(this.#connectionError('the server ended the connection')));
@@ -585,8 +586,8 @@ export class RingConnection {
     return notWritten ? notSent(error) : error;
   }
 
-  #connectionError(reason: string): ConnectionError {
-    return new ConnectionError({ message: `The connection to ${this.address} ended (${reason}).`, operation: 'connect', target: this.address });
+  #connectionError(reason: string, cause?: Error): ConnectionError {
+    return new ConnectionError({ message: `The connection to ${this.address} ended (${reason}).`, operation: 'connect', target: this.address, ...(cause === undefined ? {} : { cause }) });
   }
 
   #protocolError(what: string): ProtocolError {

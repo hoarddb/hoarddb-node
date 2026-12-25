@@ -83,6 +83,24 @@ test('a dial judges the key, logs in with the challenge exchange and reports the
   assert.equal(ring.node.proofs, 1);
 });
 
+test('a dial nothing listens for fails with the socket\'s own error as its cause', async () => {
+  // The message carries the code; the cause carries what a program needs to tell a refused port from an
+  // unreachable host (errno, syscall, address), and was dropped.
+  const ring = await ringServer();
+  const port = ring.server.port;
+  await ring.server.close();
+  const failure = await RingConnection.dial({ host: '127.0.0.1', port, trust: pinned(), login: loginFor(ring.node), dialTimeoutMs: 5000 }).then(
+    () => undefined,
+    (error: unknown) => error,
+  );
+  assert.ok(failure instanceof ConnectionError, String(failure));
+  assert.match(failure.message, /ECONNREFUSED/);
+  const cause = failure.cause as NodeJS.ErrnoException | undefined;
+  assert.ok(cause instanceof Error, 'the socket error is the cause');
+  assert.equal(cause.code, 'ECONNREFUSED');
+  assert.equal(cause.syscall, 'connect');
+});
+
 test('a key that is not the pinned one is refused before a byte is written: the login is never sent', async () => {
   const ring = await ringServer();
   const wrong = makeTrustPolicy({ fingerprints: [`SHA256:${'ab'.repeat(32)}`], knownServersPath: false }, [], 1);
