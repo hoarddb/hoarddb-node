@@ -10,6 +10,8 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
 
 ### Fixed
 
+- A connection whose `hostIndex` has no fingerprint of its own, when several fingerprints are given, is refused with
+  an error that says so.
 - Reading and writing a document keeps every stored field as an ordinary field of the returned object, whatever the
   field is called.
 

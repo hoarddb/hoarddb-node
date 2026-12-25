@@ -357,3 +357,18 @@ test('every combination of trust options keeps the key check', async () => {
 
   assert.equal(combinations, 72);
 });
+
+test('a host index outside the pin list is refused, never trusted some other way', async () => {
+  // The known file holds the server's key, so falling through to it would let the connection in.
+  const path = knownServersFile([`${ADDRESS} ${KEY_ONE.public_key_hex as string}`]);
+  const policy = makeTrustPolicy({ knownServersPath: path }, [KEY_ONE.fingerprint, KEY_TWO.fingerprint], 2);
+
+  for (const hostIndex of [2, -1]) {
+    const decision = await decideTrust(policy, { ...server(KEY_ONE.public_key_hex as string), hostIndex });
+
+    assert.equal(decision.ok, false, `hostIndex ${hostIndex} must be refused`);
+    if (decision.ok) assert.fail('a host with no pin of its own must be refused');
+    assert.match(decision.error.message, /hostIndex/);
+    assert.match(decision.error.message, /2 fingerprints/);
+  }
+});

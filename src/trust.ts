@@ -272,6 +272,16 @@ export async function decideTrust(
   }
 
   const pin = policy.pins.length === 1 ? policy.pins[0] : policy.pins[server.hostIndex];
+  if (pin === undefined && policy.pins.length > 0) {
+    return {
+      ok: false,
+      error: new TlsTrustError('TLS_FINGERPRINT_MISMATCH', {
+        message: `${policy.pins.length} fingerprints were given and none belongs to hostIndex ${server.hostIndex}, so ${address} was not checked against any of them. Refusing to connect. Pass a hostIndex from 0 to ${policy.pins.length - 1}, the position of this host in the list, or give one fingerprint for all hosts.`,
+        operation: 'connect',
+        target: address,
+      }),
+    };
+  }
   if (pin !== undefined) {
     if (sameFingerprint(pin, fingerprint)) return { ok: true, fingerprint, via: 'pin' };
     return {
