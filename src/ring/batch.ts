@@ -16,7 +16,7 @@ import type { RingWriteResult } from './docs.js';
 import type { RingBucketInfo } from './describe.js';
 import { ringErrorOf, refusalOf, withWriteOutcome, type RingError } from './errors.js';
 import { encodeRingBatch, type RingKeyedRequest, type RingWrite } from './keyed.js';
-import { declaredUnknownOutcome, OutcomeTrail, UnknownOutcomeError } from './outcome.js';
+import { declaredUnknownOutcome, OutcomeTrail, UnknownOutcomeError, writeOutcomeOf } from './outcome.js';
 import { planFrames, type PlanFrame, type PlanKey } from './plan.js';
 import type { MemberPool } from './pool.js';
 import { ConnectionError, ProtocolError } from '../errors.js';
@@ -380,7 +380,14 @@ export class RingBatch {
     const failed = failures.filter((failure): failure is Error => failure !== undefined && failure !== PARTIAL_FRAME);
     if (failures.some((failure) => failure !== undefined)) result.outcome = 'partial';
     if (failed.length === 0) return result;
-    throw Object.assign(new AggregateError(failed, `${failed.length} of the ${frames.length} frames of the batch failed, and their operations carry the failure in error`), { result });
+    // A frame that was written and not answered (its connection ended, or its answer did not come in
+    // time) may have been applied, so the failure of the batch says so; a failure that says nothing
+    // would read as safe to send again.
+    const lost = failed.some((failure) => writeOutcomeOf(failure) === 'unknown');
+    throw Object.assign(
+      new AggregateError(failed, `${failed.length} of the ${frames.length} frames of the batch failed, and their operations carry the failure in error`),
+      { result, ...(lost ? { writeOutcome: 'unknown' as const } : {}) },
+    );
   }
 
   /**

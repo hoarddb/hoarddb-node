@@ -228,13 +228,13 @@ const rows: Row[] = [
     want: { backoff: 'none', status: 'reachable', connection: 'kept', outcome: 'not_applied' },
   },
   {
-    name: 'the connection ended before the server ever answered on it: it may have left, the ladder advances, the member is not given up for one redial',
+    name: 'the connection ended before the server ever answered on it: the request may have left so its outcome is unknown, the ladder advances, the member is not given up for one redial',
     rig: { size: 1, random: () => 0, onRing: (_frame, on) => on.destroy() },
     run: (rig) => ping(rig, { timeoutMs: 2000 }),
-    want: { backoff: 'advanced', status: 'reachable', connection: 'ended', outcome: undefined },
+    want: { backoff: 'advanced', status: 'reachable', connection: 'ended', outcome: 'unknown' },
   },
   {
-    name: 'the connection ended after the server had answered on it: ended, and no wait before the next dial',
+    name: 'the connection ended after the server had answered on it: ended, outcome unknown, and no wait before the next dial',
     rig: {
       size: 1, random: () => 0,
       onRing: (frame, on) => {
@@ -249,7 +249,7 @@ const rows: Row[] = [
       await ping(rig); // answered: the connection is proven
       return rig.pool.roundtrip(ADMIN, Uint8Array.of(9, 9), newRequestId(), { timeoutMs: 2000 });
     },
-    want: { backoff: 'none', status: 'reachable', connection: 'ended', outcome: undefined },
+    want: { backoff: 'none', status: 'reachable', connection: 'ended', outcome: 'unknown' },
   },
   {
     name: 'the server answered with a refusal: connection kept and proven, the ladder reset, the member reachable',

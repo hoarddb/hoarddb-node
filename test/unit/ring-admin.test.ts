@@ -8,10 +8,11 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ConfigError, TlsTrustError } from '../../src/errors.js';
+import { ConfigError, ConnectionError, TlsTrustError } from '../../src/errors.js';
 import { encodeCreateBucket, encodeCreateDatabase } from '../../src/ring/admin.js';
 import { RingClient } from '../../src/ring/client.js';
 import { refusalOf } from '../../src/ring/errors.js';
+import { writeOutcomeOf } from '../../src/ring/outcome.js';
 import { InvalidArgumentError } from '../../src/errors.js';
 import { argon2id } from '../../src/ring/argon2.js';
 import { OPCODE } from '../../src/ring/constants.js';
@@ -187,4 +188,14 @@ test('dial takes a list of fingerprints for a cluster whose members each have a 
   } finally {
     removeTlsIdentity(other);
   }
+});
+
+test('an admin change whose connection ended after it was sent says its outcome is unknown', async () => {
+  const { client } = await scene({ admin: [(_frame, on) => on.destroy()] });
+  await assert.rejects(client.createBucket('app', 'User', [{ name: 'Name', type: 'string' }]), (error: unknown) => {
+    assert.ok(error instanceof ConnectionError, `a connection error, got ${String(error)}`);
+    assert.equal(error.writeOutcome, 'unknown', 'the command was written, so it may have been applied');
+    assert.equal(writeOutcomeOf(error), 'unknown');
+    return true;
+  });
 });

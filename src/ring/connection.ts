@@ -114,6 +114,18 @@ type Phase = 'login' | 'open' | 'closed';
 
 const addressOf = (host: string, port: number): string => `${host.includes(':') ? `[${host}]` : host}:${port}`;
 
+/**
+ * The reason a connection ended, for a request that was written to it and not answered: the same error
+ * with `writeOutcome` `unknown`, because the server may or may not have applied what it was sent. It is a
+ * copy, so the reason itself still says nothing of a request that was never on the connection.
+ */
+function sentAndLost(reason: Error): Error {
+  if (!(reason instanceof HoardDBError) || reason.writeOutcome !== undefined) return reason;
+  const lost = Object.create(Object.getPrototypeOf(reason) as object, Object.getOwnPropertyDescriptors(reason)) as HoardDBError;
+  Object.defineProperty(lost, 'writeOutcome', { value: 'unknown', enumerable: true });
+  return lost;
+}
+
 /** Marks an error as one that left no byte of the request on any connection, unless it already says what became of the request. */
 export function notSent<T extends HoardDBError>(error: T): T {
   if (error.writeOutcome === undefined) Object.defineProperty(error, 'writeOutcome', { value: 'not_applied', enumerable: true });
@@ -534,10 +546,11 @@ export class RingConnection {
     const written = [...this.#pending.values()];
     const unsent = this.#waiting.splice(0);
     this.#pending.clear();
+    const lost = written.length === 0 ? reason : sentAndLost(reason);
     for (const entry of written) {
       clearTimeout(entry.timer);
       entry.detach();
-      entry.reject(this.#closedByCaller ? this.#closedError(false, 'unknown') : reason);
+      entry.reject(this.#closedByCaller ? this.#closedError(false, 'unknown') : lost);
     }
     for (const entry of unsent) {
       clearTimeout(entry.timer);

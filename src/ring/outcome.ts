@@ -56,13 +56,18 @@ export function declaredUnknownOutcome(error: unknown): boolean {
 
 /**
  * What is known about whether a failed write was applied: the word of the refusal, or `unknown` for a
- * write this driver declared unknown. Undefined when the outcome is not stated (an older server, a
- * read, an admin command, a refusal whose code is its own contract, an error that is not a refusal),
- * and undefined is never "not applied". It finds the answer through wrapping.
+ * write this driver declared unknown, or the word the driver put on a failure of its own (a connection
+ * that ended or an answer that did not come after the request was written is `unknown`, a request that
+ * was never written is `not_applied`, and so is the failure of a batch one of whose frames was lost).
+ * Undefined when the outcome is not stated (an older server, a read, a refusal whose code is its own
+ * contract), and undefined is never "not applied". It finds the answer through wrapping.
  */
 export function writeOutcomeOf(error: unknown): WriteOutcome | undefined {
   if (declaredUnknownOutcome(error)) return 'unknown';
-  return refusalOf(error)?.writeOutcome;
+  const refusal = refusalOf(error);
+  if (refusal !== undefined) return refusal.writeOutcome;
+  const word = typeof error === 'object' && error !== null ? (error as { writeOutcome?: unknown }).writeOutcome : undefined;
+  return word === 'applied' || word === 'not_applied' || word === 'unknown' ? word : undefined;
 }
 
 /** The least certain word seen across the attempts of one request id. A new trail has seen none. */

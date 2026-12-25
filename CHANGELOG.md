@@ -20,6 +20,11 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
   one fingerprint, every other member failed the pin and all traffic went through the dialled node. The
   `HOARDDB_MEMBER_NOT_PINNED` warning now names the option that fixes it. One fingerprint still pins every
   member.
+- A write whose connection ended after it was sent says so: the error's `writeOutcome` is `unknown`. This
+  covers the admin changes (`createBucket`, `alterBucket`, the drops, user commands), a batch of one frame,
+  and a batch sent as several frames, whose `AggregateError` now carries `writeOutcome: 'unknown'` when a
+  frame was sent and lost. They threw a connection error with no `writeOutcome`, which reads as safe to send
+  again.
 - A decimal, object id, uuid, timestamp, regex or binary subtype read with `readDocument()` and passed to a write
   (`insert`, `upsert`, `update`, `push`, `put`) is stored as the type it was read as. It was stored as an embedded
   document `{ bsonType, bytes }`. A field declared with the matching type word takes the value as read.

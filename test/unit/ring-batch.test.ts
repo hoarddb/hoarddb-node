@@ -7,13 +7,14 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { InvalidArgumentError } from '../../src/errors.js';
+import { ConnectionError, InvalidArgumentError } from '../../src/errors.js';
 import type { RingBatchBucket } from '../../src/ring/bucket.js';
 import { RingBucket } from '../../src/ring/bucket.js';
 import { writeCanonical } from '../../src/ring/canonical.js';
 import { CODES } from '../../src/ring/constants.js';
 import { RingError } from '../../src/ring/errors.js';
 import { encodeRingBatch } from '../../src/ring/keyed.js';
+import { writeOutcomeOf } from '../../src/ring/outcome.js';
 import { Op } from '../../src/wire/opcodes.js';
 import { writeOf } from '../helpers/ring-keyed-rows.js';
 import { loadRingInputs } from '../helpers/ring-vectors.js';
@@ -252,4 +253,38 @@ test('one frame goes to each owner of the queued documents, in the caller’s or
   const c = routing.batchesAt('node-c')[0];
   assert.ok(a !== undefined && c !== undefined);
   assert.notDeepEqual(a.requestId, c.requestId);
+});
+
+// ---- a frame that was sent and lost -------------------------------------------------------------
+
+/** A node that takes the frame and never answers it. */
+const holding: Answer = () => undefined;
+/** A node that takes the frame and closes the connection under it. */
+const closing: Answer = (_frame, on) => on.destroy();
+
+test('a one-frame batch whose connection ended after it was sent says its outcome is unknown', async () => {
+  const { client, bucket } = await scene({ batch: [closing], client: { poolSize: 1 } });
+  const batch = client.newBatch();
+  await (bucket.in(batch) as RingBatchBucket).upsert('ada', { Name: 'Ada' });
+  await assert.rejects(batch.send(), (error: unknown) => {
+    assert.ok(error instanceof ConnectionError, `a connection error, got ${String(error)}`);
+    assert.equal(error.writeOutcome, 'unknown', 'the frame was written, so it may have been applied');
+    return true;
+  });
+});
+
+test('a split batch whose sent frames were lost says its outcome is unknown, on the failure and on each operation', async () => {
+  const { client, bucket, batchFrames } = await scene({ batch: [holding, closing], client: { poolSize: 1 } });
+  const batch = client.newBatch();
+  const users = bucket.in(batch) as RingBatchBucket;
+  for (let at = 0; at < 300; at += 1) await users.upsert(`u${at}`, { Name: 'x' });
+  await assert.rejects(batch.send(), (error: unknown) => {
+    assert.ok(error instanceof AggregateError);
+    assert.equal(batchFrames().length, 2, 'both frames reached the node');
+    assert.equal((error as AggregateError & { writeOutcome?: string }).writeOutcome, 'unknown', 'a frame that was sent may have been applied');
+    assert.equal(writeOutcomeOf(error), 'unknown');
+    const { result } = error as AggregateError & { result: { answers: { error?: unknown }[] } };
+    assert.ok(result.answers.every((answer) => writeOutcomeOf(answer.error) === 'unknown'));
+    return true;
+  });
 });
