@@ -320,21 +320,20 @@ function whatText(kind: UnreadableKind, wireType?: number): string {
 }
 
 /**
- * What works when the document is already stored with the value: leave the field out of the read (a
- * find projection), and remove or replace it (an update). A value inside an array is excluded and
- * repaired as the whole array field, because that is the finest path a projection and $unset take.
+ * What works when the document is already stored with the value, in the calls a ring bucket has: read
+ * the other fields by name, and remove or replace the field with an update. Both name whole top-level
+ * fields, so a value inside a document or an array is left out and repaired as the field that holds it.
  */
 function repairText(field: string, document?: string): string {
-  const inArray = field.includes('[');
-  const path = inArray ? field.slice(0, field.indexOf('[')) : field;
+  const top = field.split(/[.[]/, 1)[0] ?? field;
   const quote = (text: string): string => `'${text.replaceAll('\\', '\\\\').replaceAll("'", "\\'")}'`;
-  const name = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(path) ? path : quote(path);
+  const name = /^[A-Za-z_$][A-Za-z0-9_$]*$/.test(top) ? top : quote(top);
   const key = document === undefined ? '<key>' : quote(document);
-  const scope = inArray ? `The value is inside the array field "${path}", so the whole array field is left out and repaired. ` : '';
+  const scope = top === field ? '' : `The value is inside the field "${top}", so the whole field is left out and repaired. `;
   return (
-    ` ${scope}To read the rest of the document, leave this field out of the read: bucket.find({}, { projection: { ${name}: 0 } }).` +
-    ` To repair it, remove the field with bucket.update(${key}, { $unset: [${quote(path)}] }),` +
-    ` or replace it with bucket.update(${key}, { $set: { ${name}: <a value that fits> } }).`
+    ` ${scope}To read the rest of the document, read the fields you need by name and leave "${top}" out: readDocument(await bucket.getFields(${key}, [<the other fields>])).` +
+    ` To repair it, remove the field with bucket.update(${key}, { unset: [${quote(top)}] }),` +
+    ` or replace it with bucket.update(${key}, { set: { ${name}: <a value that fits> } }).`
   );
 }
 

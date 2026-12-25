@@ -10,6 +10,11 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
 
 ### Fixed
 
+- The error for a stored value the driver cannot read back (a datetime out of range, a BSON undefined, a
+  dbPointer) advises calls the ring bucket has: `bucket.getFields(key, [...])` to read the other fields, and
+  `bucket.update(key, { unset: [...] })` or `{ set: {...} }` to repair the field. It named `bucket.find`, a
+  projection and `$unset`, which do not exist. A value inside a document or an array is repaired as the whole
+  top-level field.
 - A connection whose `hostIndex` has no fingerprint of its own, when several fingerprints are given, is refused with
   an error that says so.
 - Reading and writing a document keeps every stored field as an ordinary field of the returned object, whatever the

@@ -71,8 +71,8 @@ test('a Date outside the range is refused before any byte, naming the field', ()
   assert.match(raised.message, /int64|ISO 8601/);
 });
 
-// The advice names operations that exist: a find projection that leaves the field out, and an update
-// with $unset or $set.
+// The advice names calls the ring bucket has: getFields with the other fields, and update with unset
+// or set. It named find, a projection and $unset, which no ring bucket takes.
 test('every kind says how to read the rest of the document and how to repair the field', () => {
   const values: [string, Uint8Array][] = [
     ['datetime', outOfRangeDate('when')],
@@ -81,19 +81,22 @@ test('every kind says how to read the rest of the document and how to repair the
   ];
   for (const [kind, value] of values) {
     const message = refusal(() => decodeDocument(document(value), 'safe')).message;
-    assert.match(message, /find\(\{\}, \{ projection: \{ when: 0 \} \}\)/, `${kind}: the projection that leaves the field out`);
-    assert.match(message, /update\(<key>, \{ \$unset: \['when'\] \}\)/, `${kind}: the $unset repair`);
-    assert.match(message, /\$set/, `${kind}: the $set repair`);
+    assert.match(message, /leave "when" out: readDocument\(await bucket\.getFields\(<key>, \[<the other fields>\]\)\)/, `${kind}: the read that leaves the field out`);
+    assert.match(message, /bucket\.update\(<key>, \{ unset: \['when'\] \}\)/, `${kind}: the unset repair`);
+    assert.match(message, /bucket\.update\(<key>, \{ set: \{ when: <a value that fits> \} \}\)/, `${kind}: the set repair`);
+    assert.doesNotMatch(message, /find\(|projection|\$unset|\$set/, `${kind}: no call the ring bucket lacks`);
   }
 });
 
-test('a nested field is excluded and unset by its path; a value inside an array by its array field', () => {
+test('a value inside a document or an array is left out and repaired as its whole top-level field', () => {
   const nested = refusal(() => decodeDocument(document(element(0x03, 'profile', document(outOfRangeDate('born')))), 'safe')).message;
-  assert.match(nested, /projection: \{ 'profile\.born': 0 \}/);
-  assert.match(nested, /\$unset: \['profile\.born'\]/);
+  assert.match(nested, /field "profile\.born"/);
+  assert.match(nested, /inside the field "profile"/);
+  assert.match(nested, /leave "profile" out/);
+  assert.match(nested, /unset: \['profile'\]/);
   const inArray = document(element(0x04, 'list', document(bsonUndefined('0'))));
   const whole = refusal(() => decodeDocument(inArray, 'safe')).message;
   assert.match(whole, /field "list\[0\]"/);
-  assert.match(whole, /projection: \{ list: 0 \}/);
-  assert.match(whole, /\$unset: \['list'\]/);
+  assert.match(whole, /leave "list" out/);
+  assert.match(whole, /unset: \['list'\]/);
 });
