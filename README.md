@@ -236,15 +236,16 @@ client.close();
 | In JavaScript | On the wire |
 |---|---|
 | `string`, `boolean`, `null` | the same |
-| `number` | int32 if whole and in range, else double |
-| `bigint` | int64 |
+| `number` | int32 if whole and it fits, int64 if whole and larger (up to 2^53), else double |
+| `bigint` | int32 if it fits, else int64 |
 | `Date` | datetime (ms) |
 | `Uint8Array`, `Buffer` | binary |
 | arrays, plain objects | arrays, documents |
 | no JavaScript form | `Opaque` (see below) |
 
 - A value with no JavaScript form (an object id, a timestamp, a decimal, binary with a subtype) is read as an `Opaque` and written back exactly as it was read.
-- A 64-bit integer is read as a `number` when it fits exactly and as a `bigint` otherwise (`int64: 'safe'`, the default). Set `int64: 'bigint'` to always get a `bigint`.
+- A 64-bit integer is read by `readDocument` as a `number` when it fits exactly (up to 2^53) and as a `bigint` otherwise. There is no option to change this, so code that needs one type converts with `BigInt(value)`.
+- A whole `number` past 2^53 is refused before anything is sent, because it is no longer exact: pass a `bigint`.
 - A `Map`, a class instance or a function is refused before anything is sent.
 
 **What a read followed by a write changes.** Every other value is written back as it was read:

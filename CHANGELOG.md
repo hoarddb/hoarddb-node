@@ -10,6 +10,8 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
 
 ### Fixed
 
+- The README's BSON table says what the driver writes: a `bigint` or a whole `number` is int32 when it fits and
+  int64 when it does not. It no longer describes an `int64: 'bigint'` read option, which never existed.
 - `UnknownOutcomeError` is exported by the package. A write whose outcome is unknown throws it and the README
   names it, and `import { UnknownOutcomeError } from 'hoarddb'` gave `undefined`.
 - A connection error raised for a socket failure carries the socket's own error as `err.cause` (its `code`,

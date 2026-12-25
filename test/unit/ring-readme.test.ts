@@ -12,6 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { readDocument } from '../../src/ring/read-document.js';
 import { publicMethodsOf } from '../helpers/public-methods.js';
 import { fencedBlocks, quickstartOf, runQuickstart } from '../helpers/quickstart-run.js';
 
@@ -88,4 +89,14 @@ test('every example is a module that parses, and imports only names the package 
       for (const word of (match[1] as string).split(',').map((part) => part.trim()).filter(Boolean)) assert.ok(exported.has(word), `${name} imports ${word}, which the package does not export`);
     }
   }
+});
+
+test('the README states the integer rules the driver has: no int64 option, and a whole value is int32 when it fits', () => {
+  // readDocument takes the bytes and nothing else, so an option the README names cannot be set.
+  assert.equal(readDocument.length, 1);
+  assert.doesNotMatch(README, /int64: '/, 'the README names no int64 option');
+  // A bigint and a whole number are written by one rule (int32 when the value fits, else int64); a reader
+  // who stores 5n and declared the field int64 must not be told the wire type is int64.
+  assert.match(README, /\| `bigint` \| int32 if it fits, else int64 \|/);
+  assert.match(README, /\| `number` \| int32 if whole and it fits, int64 if whole and larger \(up to 2\^53\), else double \|/);
 });
