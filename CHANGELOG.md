@@ -14,6 +14,12 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
   an error that says so.
 - Reading and writing a document keeps every stored field as an ordinary field of the returned object, whatever the
   field is called.
+- `RingClient.dial` takes a list of fingerprints, as the README says: `fingerprint: ['SHA256:...', 'SHA256:...']`
+  pins a cluster whose members each have a key of their own, and a member may present any one of them. The
+  list was refused with "2 fingerprints were given for 1 hosts", so such a cluster could only be dialled with
+  one fingerprint, every other member failed the pin and all traffic went through the dialled node. The
+  `HOARDDB_MEMBER_NOT_PINNED` warning now names the option that fixes it. One fingerprint still pins every
+  member.
 - A decimal, object id, uuid, timestamp, regex or binary subtype read with `readDocument()` and passed to a write
   (`insert`, `upsert`, `update`, `push`, `put`) is stored as the type it was read as. It was stored as an embedded
   document `{ bsonType, bytes }`. A field declared with the matching type word takes the value as read.

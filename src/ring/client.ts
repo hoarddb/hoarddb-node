@@ -139,7 +139,12 @@ export interface RingDialOptions extends Omit<RingClientOptions, 'host' | 'port'
   user?: string;
   /** The account's password. */
   password: string;
-  /** The server's key fingerprint, `SHA256:...` as the server logs it at start. Without one the driver reads `~/.hoarddb/known_servers`, and refuses a server it cannot check. */
+  /**
+   * The server's key fingerprint, `SHA256:...` as the server logs it at start, or a list of them for a cluster
+   * whose members each have a key of their own: a member may present any one, and a member whose key is not
+   * in the list is sent nothing. Without one the driver reads `~/.hoarddb/known_servers`, and refuses a server
+   * it cannot check.
+   */
   fingerprint?: string | string[];
   /** Turns the key check off, with the reason written down. For a throwaway server on this machine only. */
   insecure?: { reason: string };
@@ -273,7 +278,11 @@ export class RingClient {
       throw new ConfigError('INVALID_OPTIONS', { message: `the address "${address}" is not host:port. Write it as localhost:7433, or [::1]:7433 for an IPv6 address`, operation: 'connect' });
     }
     const fingerprints = fingerprint === undefined || fingerprint === '' ? [] : Array.isArray(fingerprint) ? fingerprint : [fingerprint];
-    const trust = makeTrustPolicy({ fingerprints, ...(insecure === undefined ? {} : { insecure }), ...(knownServersPath === undefined ? {} : { knownServersPath }) }, [], 1);
+    // One fingerprint pins every member, as it always has. A list is the keys of a cluster whose members
+    // each have their own: the client learns its members from the cluster, so the pins belong to no
+    // position and a member may present any one of them.
+    const pins = fingerprints.length > 1 ? { anyFingerprints: fingerprints } : { fingerprints };
+    const trust = makeTrustPolicy({ ...pins, ...(insecure === undefined ? {} : { insecure }), ...(knownServersPath === undefined ? {} : { knownServersPath }) }, [], 1);
     const login = new RingLogin({ username: user, password, ...(clientName === undefined ? {} : { clientName }) });
     return RingClient.connect({ ...rest, host: split.host, port: split.port, trust, login });
   }
@@ -397,7 +406,7 @@ export class RingClient {
     if (pool.status === 'untrusted' && member !== '' && !this.#untrustedWarned) {
       this.#untrustedWarned = true;
       process.emitWarning(
-        `a cluster member's certificate is not pinned, so requests for its documents go through another node (member ${member}, address ${pool.address}). Add its fingerprint to the fingerprints option`,
+        `a cluster member's certificate is not pinned, so requests for its documents go through another node (member ${member}, address ${pool.address}). Pass every member's fingerprint to dial as a list: fingerprint: ['SHA256:...', 'SHA256:...']`,
         { code: 'HOARDDB_MEMBER_NOT_PINNED' },
       );
     }

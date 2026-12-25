@@ -8,7 +8,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 
-import { ConfigError } from '../../src/errors.js';
+import { ConfigError, TlsTrustError } from '../../src/errors.js';
 import { encodeCreateBucket, encodeCreateDatabase } from '../../src/ring/admin.js';
 import { RingClient } from '../../src/ring/client.js';
 import { refusalOf } from '../../src/ring/errors.js';
@@ -149,4 +149,42 @@ test('dial refuses a wrong fingerprint before it sends the password, a missing p
   assert.equal(node.opened, 0, 'nothing of the login was sent to a server whose key did not match');
   await assert.rejects(RingClient.dial({ address, password: '', fingerprint: identity.fingerprint, knownServersPath: false }), (error: unknown) => error instanceof ConfigError && /password/.test(error.message));
   await assert.rejects(RingClient.dial({ address: 'localhost', password: PASSWORD, knownServersPath: false }), (error: unknown) => error instanceof ConfigError && /host:port/.test(error.message));
+});
+
+test('dial takes a list of fingerprints for a cluster whose members each have a key of their own: a member may present any one', async () => {
+  const other = makeTlsIdentity();
+  try {
+    assert.notEqual(other.fingerprint, identity.fingerprint);
+    const node = new FakeScramNode('admin', PASSWORD, saltOf(3), argon);
+    const home = await startRingServer(identity, { node, answer: true }, servers);
+    const second = await startRingServer(other, { node, answer: true }, servers);
+    const reachSecond = async (client: RingClient): Promise<Uint8Array> => {
+      const frame = await client.poolFor(`127.0.0.1:${second.server.port}`).roundtrip(OPCODE.OpRingAdmin, Uint8Array.of(1, 2, 3, 4), client.nextRequestId(), { timeoutMs: 5000 });
+      return frame.payload;
+    };
+
+    const pinnedOne = await RingClient.dial({ address: `127.0.0.1:${home.server.port}`, password: PASSWORD, fingerprint: identity.fingerprint, knownServersPath: false });
+    try {
+      await assert.rejects(reachSecond(pinnedOne), (error: unknown) => error instanceof TlsTrustError && error.code === 'TLS_FINGERPRINT_MISMATCH');
+    } finally {
+      pinnedOne.close();
+    }
+
+    const pinnedBoth = await RingClient.dial({ address: `127.0.0.1:${home.server.port}`, password: PASSWORD, fingerprint: [identity.fingerprint, other.fingerprint], knownServersPath: false });
+    try {
+      assert.deepEqual([...(await reachSecond(pinnedBoth))], [1, 2, 3, 4]);
+    } finally {
+      pinnedBoth.close();
+    }
+
+    const stranger = `SHA256:${'0'.repeat(64)}`;
+    const opened = node.opened;
+    await assert.rejects(
+      RingClient.dial({ address: `127.0.0.1:${home.server.port}`, password: PASSWORD, fingerprint: [stranger, other.fingerprint], knownServersPath: false }),
+      (error: unknown) => error instanceof TlsTrustError && error.code === 'TLS_FINGERPRINT_MISMATCH' && error.message.includes(stranger) && error.message.includes(other.fingerprint),
+    );
+    assert.equal(node.opened, opened, 'nothing of the login was sent to a server whose key is none of the pins');
+  } finally {
+    removeTlsIdentity(other);
+  }
 });

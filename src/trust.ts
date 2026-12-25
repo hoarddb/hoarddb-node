@@ -21,6 +21,12 @@ import { parseFingerprint } from './uri.js';
 /** How a caller wants its server authenticated. */
 export interface TrustOptions {
   fingerprints?: string[];
+  /**
+   * The pins of a cluster whose members each have a key of their own: a server may present the key of
+   * any one of them. Unlike `fingerprints` they belong to no position, because a ring client learns its
+   * members from the cluster and not from a list of hosts.
+   */
+  anyFingerprints?: string[];
   knownServersPath?: string | false;
   onUnknownServer?: (server: { host: string; port: number; fingerprint: string }) => boolean | Promise<boolean>;
   insecure?: { reason: string };
@@ -34,6 +40,8 @@ export type TrustDecision =
 /** The four ways to trust a server, already resolved: what decideTrust reads, nothing else. */
 export interface TrustPolicy {
   pins: string[];
+  /** Pins any one of which a server may present; empty when the caller gave none. */
+  anyPins: string[];
   known: KnownServers | null;
   onUnknownServer: ((server: { host: string; port: number; fingerprint: string }) => boolean | Promise<boolean>) | null;
   insecureReason: string | null;
@@ -236,9 +244,18 @@ export function makeTrustPolicy(
     }
   }
 
+  const anyPins = [...new Set((options?.anyFingerprints ?? []).map(parseFingerprint))];
+  if (anyPins.length > 0 && pins.length > 0) {
+    throw new ConfigError('INVALID_OPTIONS', {
+      message: 'fingerprints and anyFingerprints were both given; they are two ways to pin and only one is read. Put every fingerprint in one of them',
+      operation: 'connect',
+    });
+  }
+
   const knownPath = options?.knownServersPath ?? defaultKnownServersPath();
   return {
     pins,
+    anyPins,
     known: knownPath === false ? null : new KnownServers(knownPath),
     onUnknownServer: options?.onUnknownServer ?? null,
     insecureReason,
@@ -269,6 +286,20 @@ export async function decideTrust(
       code: 'HOARDDB_INSECURE_TLS',
     });
     return { ok: true, fingerprint, via: 'insecure' };
+  }
+
+  if (policy.anyPins.length > 0) {
+    // Every pin is compared, so the time taken does not say which one matched.
+    const matches = policy.anyPins.map((known) => sameFingerprint(known, fingerprint));
+    if (matches.includes(true)) return { ok: true, fingerprint, via: 'pin' };
+    return {
+      ok: false,
+      error: new TlsTrustError('TLS_FINGERPRINT_MISMATCH', {
+        message: `The server at ${address} presented ${fingerprint} but this client pinned ${policy.anyPins.join(', ')}. Refusing to connect, and not retrying. If this is a member of the cluster with a key of its own, add the fingerprint it prints at startup to the fingerprint list; if you rotated a key on purpose, update its pin; if neither, the connection may be intercepted.`,
+        operation: 'connect',
+        target: address,
+      }),
+    };
   }
 
   const pin = policy.pins.length === 1 ? policy.pins[0] : policy.pins[server.hostIndex];
