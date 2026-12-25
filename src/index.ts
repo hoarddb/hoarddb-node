@@ -47,6 +47,7 @@ export type { RingLease, RingLeaseChange, RingLeaseRead } from './ring/lease.js'
 export type { RingBucketInfo } from './ring/describe.js';
 export type { GetManyKey, GetManyResult } from './ring/get-many-call.js';
 export { readDocument } from './ring/read-document.js';
+export { UnknownOutcomeError } from './ring/outcome.js';
 export { acceptFirstSight } from './first-sight.js';
 export {
   AbortedError,

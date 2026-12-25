@@ -10,6 +10,8 @@ single-store client, which "Removed" deletes. They are kept as a record and desc
 
 ### Fixed
 
+- `UnknownOutcomeError` is exported by the package. A write whose outcome is unknown throws it and the README
+  names it, and `import { UnknownOutcomeError } from 'hoarddb'` gave `undefined`.
 - A connection error raised for a socket failure carries the socket's own error as `err.cause` (its `code`,
   `errno`, `syscall` and `address`). It was dropped, and only the code appeared in the message.
 - The error for a stored value the driver cannot read back (a datetime out of range, a BSON undefined, a
