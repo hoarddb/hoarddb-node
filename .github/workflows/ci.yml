@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
           cache: npm
       # typecheck, the package lint (licence headers, banned names, the import
       # boundary) and the unit tests; the tests that need a server are not run.

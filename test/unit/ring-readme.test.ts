@@ -100,3 +100,16 @@ test('the README states the integer rules the driver has: no int64 option, and a
   assert.match(README, /\| `bigint` \| int32 if it fits, else int64 \|/);
   assert.match(README, /\| `number` \| int32 if whole and it fits, int64 if whole and larger \(up to 2\^53\), else double \|/);
 });
+
+test('the workflows run the Node major the package requires', () => {
+  // A workflow on an older major passes or fails for reasons a user of the supported version never sees.
+  const engines = (JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')) as { engines: { node: string } }).engines.node;
+  const major = /^>=(\d+)\./.exec(engines)?.[1];
+  assert.ok(major, `engines.node is ${engines}`);
+  for (const workflow of ['ci.yml', 'release.yml']) {
+    const text = readFileSync(join(ROOT, '.github', 'workflows', workflow), 'utf8');
+    const versions = [...text.matchAll(/node-version: '(\d+)'/g)].map((match) => match[1]);
+    assert.ok(versions.length > 0, `${workflow} sets a Node version`);
+    for (const version of versions) assert.equal(version, major, `${workflow} runs Node ${major}`);
+  }
+});
