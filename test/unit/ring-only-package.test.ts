@@ -55,6 +55,7 @@ const VALUES = [
   'RingStore',
   'TlsTrustError',
   'UnavailableError',
+  'UnknownOutcomeError',
   'UnreadableValueError',
   'UnsupportedFeatureError',
   'UnsupportedVersionError',
